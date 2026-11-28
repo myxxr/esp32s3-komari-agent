@@ -28,23 +28,9 @@ esp32s3-komari-agent/
 
 ## 硬件
 
-只需要一块 ESP32 / ESP32-S3 和一根能上网的 WiFi。
+一块 ESP32 / ESP32-S3，加上能上公网的 WiFi。没有别的要求。
 
-如果你还想顺带做环境监测，可以按下面的接线加两个 I2C 传感器（本项目不强制）：
-
-| 元件 | 说明 |
-|---|---|
-| AHT20 | 温湿度，I2C 地址 `0x38` |
-| BMP280 | 气压，I2C 地址 `0x77`（部分模块是 `0x76`） |
-
-| 模块引脚 | ESP32-S3 |
-|---|---|
-| VDD | 3V3 |
-| GND | GND |
-| SDA | GPIO8 |
-| SCL | GPIO9 |
-
-> 注意：不同厂家的模块引脚顺序差别很大，**以模块丝印为准**，不要按位置数孔。
+这个库只负责上报设备自身状态（CPU、内存、连接数、流量），不涉及传感器采集。要接温湿度传感器请在你自己的业务代码里处理——Komari 的数据模型没有自定义指标字段。
 
 ## 依赖
 
@@ -56,9 +42,9 @@ Arduino IDE → 库管理器 → 安装 **ArduinoJson**（Benoit Blanchon）。
 
 | 选项 | 值 |
 |---|---|
-| Board | ESP32S3 Dev Module |
-| Flash Size | 16MB（按实际模块选） |
-| PSRAM | OPI PSRAM（N8R8 / N16R8 都是 Octal） |
+| Board | ESP32S3 Dev Module（或其他 ESP32 型号） |
+| Flash Size | 按你的模块选 |
+| PSRAM | 有就选 OPI PSRAM，没有就 Disabled |
 | Partition Scheme | Default 4MB with spiffs |
 | Upload Speed | 460800（921600 容易失败） |
 | USB CDC On Boot | Disabled（日志走板载串口芯片） |
