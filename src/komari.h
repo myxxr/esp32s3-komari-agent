@@ -10,12 +10,17 @@
 //   上报动作在独立的 FreeRTOS 任务里执行（钉在 Core 0），不会阻塞主循环。
 //
 // 参数：
-//   host  : Komari 面板地址，IP 或域名，不要带 http://
-//   port  : 面板端口，默认 25774
+//   host  : Komari 面板地址，IP 或域名，不要带 http:// 或 https://
+//   port  : 面板端口；HTTP 默认 25774，HTTPS 通常是 443
 //   token : 面板里添加节点后拿到的 agent token
+//   useTls: true 走 HTTPS（默认跳过证书校验，见 komariSetCACert）
 //
 // 返回：任务是否成功创建
-bool setupKomari(const char* host, uint16_t port, const char* token);
+bool setupKomari(const char* host, uint16_t port, const char* token, bool useTls = false);
+
+// 可选：设置 CA 证书做严格校验（不调用则跳过校验，适合自签/内网面板）
+// 注意：main 里要常驻，不要传局部 buffer
+void komariSetCACert(const char* pem);
 
 // 每轮 loop() 调用一次。仅做兜底初始化，真正的上报在独立任务中。
 // 返回值表示当前是否已完成初始化。

@@ -12,6 +12,7 @@
 - CPU 占用取自 **FreeRTOS 运行时统计**，不是估算值
 - TCP/UDP 连接数遍历 **lwIP PCB 链表**得到，等价于 Linux 下读 `/proc/net/tcp`
 - 只依赖 **ArduinoJson**（6.x / 7.x 都兼容）
+- 支持 **HTTP 与 HTTPS**（HTTPS 默认跳过证书校验，也可指定 CA）
 
 ## 目录结构
 
@@ -59,8 +60,9 @@ Arduino IDE → 库管理器 → 安装 **ArduinoJson**（Benoit Blanchon）。
 const char*    WIFI_SSID    = "YOUR_WIFI_SSID";
 const char*    WIFI_PASS    = "YOUR_WIFI_PASSWORD";
 const char*    KOMARI_HOST  = "192.168.1.100";    // 面板地址，不带 http://
-const uint16_t KOMARI_PORT  = 25774;              // 默认端口
+const uint16_t KOMARI_PORT  = 25774;              // HTTP 默认 25774，HTTPS 通常 443
 const char*    KOMARI_TOKEN = "YOUR_AGENT_TOKEN";
+const bool     KOMARI_TLS   = false;              // 面板是 https 就改成 true
 ```
 
 **3. 编译上传**，串口应看到：
@@ -76,6 +78,40 @@ const char*    KOMARI_TOKEN = "YOUR_AGENT_TOKEN";
 ```
 
 面板上就会出现一个新节点。
+
+## HTTPS
+
+面板套了 SSL 时，第四个参数传 `true`：
+
+```cpp
+setupKomari("panel.example.com", 443, "YOUR_AGENT_TOKEN", true);
+```
+
+默认**跳过证书校验**（内部调用 `setInsecure()`），适合自签证书或内网面板——ESP32 上没有系统根证书库，不跳过几乎必然失败。
+
+要严格校验就传入 CA：
+
+```cpp
+// ROOT_CA_PEM 要常驻，不能是局部变量
+komariSetCACert(ROOT_CA_PEM);
+setupKomari("panel.example.com", 443, "YOUR_AGENT_TOKEN", true);
+```
+
+注意几个代价：
+
+| 项目 | 说明 |
+|---|---|
+| 堆占用 | TLS 握手约需 45KB 空闲堆，ESP32 够用，但堆紧张时可能失败 |
+| 握手时间 | 约 1–2 秒，首条上报会比 HTTP 慢 |
+| CPU | 加密运算有开销，面板上 CPU 曲线会比 HTTP 高几个点 |
+| 端口 | HTTPS 通常是 443；如果你的面板是 25774 + 反代 SSL，按实际情况填 |
+
+串口会打印当前模式，方便确认：
+
+```
+[Komari] TLS: 跳过证书校验
+[Komari] 目标 https://panel.example.com:443, 堆总量 3xxxxx
+```
 
 ## 单独作为库使用
 

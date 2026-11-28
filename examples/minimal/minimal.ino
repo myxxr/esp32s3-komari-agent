@@ -9,9 +9,10 @@
 const char*    WIFI_SSID    = "YOUR_WIFI_SSID";
 const char*    WIFI_PASS    = "YOUR_WIFI_PASSWORD";
 
-const char*    KOMARI_HOST  = "192.168.1.100";    // 面板地址，不要带 http://
-const uint16_t KOMARI_PORT  = 25774;              // Komari 默认端口
+const char*    KOMARI_HOST  = "192.168.1.100";    // 面板地址，不要带 http:// 或 https://
+const uint16_t KOMARI_PORT  = 25774;              // HTTP 默认 25774，HTTPS 通常是 443
 const char*    KOMARI_TOKEN = "YOUR_AGENT_TOKEN"; // 面板添加节点后获得
+const bool     KOMARI_TLS   = false;              // 面板是 https 就改成 true
 
 void setup() {
   Serial.begin(115200);
@@ -36,7 +37,7 @@ void setup() {
   Serial.print("已连接，IP: ");
   Serial.println(WiFi.localIP());
 
-  if (setupKomari(KOMARI_HOST, KOMARI_PORT, KOMARI_TOKEN)) {
+  if (setupKomari(KOMARI_HOST, KOMARI_PORT, KOMARI_TOKEN, KOMARI_TLS)) {
     Serial.println("[Komari] 初始化成功，开始上报");
   } else {
     Serial.println("[Komari] 初始化失败，检查地址和 token");

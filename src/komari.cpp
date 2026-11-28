@@ -11,6 +11,7 @@
 
 #include "komari.h"
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
 #include "freertos/FreeRTOS.h"
@@ -35,8 +36,11 @@
 static const char*    g_host  = nullptr;
 static uint16_t       g_port  = 0;
 static const char*    g_token = nullptr;
+static bool           g_useTls = false;
+static const char*    g_caCert = nullptr;
 
-static WiFiClient     g_httpClient;
+static WiFiClient       g_httpClient;
+static WiFiClientSecure g_tlsClient;
 
 static bool           g_ready = false;
 static bool           g_taskStarted = false;
@@ -57,7 +61,7 @@ static uint32_t       g_rxLast = 0;
 static unsigned long  g_trafficMs = 0;
 
 static String rpcUrl() {
-  return String("http://") + g_host + ":" + String(g_port) +
+  return String(g_useTls ? "https://" : "http://") + g_host + ":" + String(g_port) +
          "/api/clients/v2/rpc?token=" + g_token;
 }
 
@@ -132,9 +136,17 @@ static float readCpuPercent() {
 // ---------------- 通用 POST ----------------
 static bool postJson(const String& body) {
   HTTPClient http;
-  http.setConnectTimeout(4000);
-  http.setTimeout(6000);
-  if (!http.begin(g_httpClient, rpcUrl())) {
+  http.setConnectTimeout(5000);
+  http.setTimeout(8000);
+
+  bool started;
+  if (g_useTls) {
+    g_tlsClient.setHandshakeTimeout(15);   // TLS 握手慢，单独给 15 秒
+    started = http.begin(g_tlsClient, rpcUrl());
+  } else {
+    started = http.begin(g_httpClient, rpcUrl());
+  }
+  if (!started) {
     return false;
   }
   http.addHeader("Content-Type", "application/json");
@@ -261,10 +273,15 @@ static void komariTask(void* arg) {
 }
 
 // ---------------- 对外接口 ----------------
-bool setupKomari(const char* host, uint16_t port, const char* token) {
-  g_host  = host;
-  g_port  = port;
-  g_token = token;
+void komariSetCACert(const char* pem) {
+  g_caCert = pem;
+}
+
+bool setupKomari(const char* host, uint16_t port, const char* token, bool useTls) {
+  g_host   = host;
+  g_port   = port;
+  g_token  = token;
+  g_useTls = useTls;
 
   g_heapTotal = ESP.getHeapSize();
   g_busyUs = 0;
@@ -273,7 +290,18 @@ bool setupKomari(const char* host, uint16_t port, const char* token) {
   g_txLast = g_txTotal;
   g_rxLast = g_rxTotal;
 
-  Serial.printf("[Komari] 目标 %s:%u, 堆总量 %u\n", g_host, g_port, g_heapTotal);
+  if (g_useTls) {
+    if (g_caCert != nullptr) {
+      g_tlsClient.setCACert(g_caCert);
+      Serial.println("[Komari] TLS: 使用指定 CA 校验");
+    } else {
+      g_tlsClient.setInsecure();     // 跳过证书校验，仅适合自签/内网
+      Serial.println("[Komari] TLS: 跳过证书校验");
+    }
+  }
+
+  Serial.printf("[Komari] 目标 %s://%s:%u, 堆总量 %u\n",
+                g_useTls ? "https" : "http", g_host, g_port, g_heapTotal);
 
   // 启动独立任务，所有网络上报都在任务里做，主循环零阻塞
   if (!g_taskStarted) {
@@ -289,7 +317,7 @@ bool setupKomari(const char* host, uint16_t port, const char* token) {
 bool agentPostOnce() {
   // 上报已交给独立任务，这里只做一次兜底初始化
   if (!g_taskStarted && g_host != nullptr && WiFi.status() == WL_CONNECTED) {
-    setupKomari(g_host, g_port, g_token);
+    setupKomari(g_host, g_port, g_token, g_useTls);
   }
   return g_ready;
 }
