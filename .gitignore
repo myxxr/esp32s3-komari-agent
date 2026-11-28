@@ -1,0 +1,17 @@
+# 构建产物
+build/
+*.bin
+*.elf
+*.map
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 本地凭据（如果你的项目里这样拆分）
+secrets.h

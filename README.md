@@ -1,0 +1,180 @@
+# ESP32 Komari Agent
+
+把一块 ESP32 / ESP32-S3 接入 [Komari](https://github.com/komari-monitor/komari) 监控面板，像一台服务器一样显示在线状态、CPU 占用、内存、磁盘、TCP/UDP 连接数和网络流量。
+
+配套的示例程序还带一套完整的环境监测功能：AHT20 温湿度 + BMP280 气压、网页看板、历史曲线、NVS 配置、mDNS、NTP 对时。
+
+## 特性
+
+- 走 Komari **v2 JSON-RPC** 接口（`/api/clients/v2/rpc`），兼容新版面板
+- 只用 **HTTP POST** 轮询上报，不依赖 WebSocket 库——ESP32 上 `WebSocketsClient` 握手容易失败
+- 上报跑在**独立 FreeRTOS 任务**里（钉在 Core 0），不阻塞主循环
+- CPU 占用取自 **FreeRTOS 运行时统计**，不是估算值
+- TCP/UDP 连接数遍历 **lwIP PCB 链表**得到，等价于 Linux 下读 `/proc/net/tcp`
+- 只依赖 **ArduinoJson**（6.x / 7.x 都兼容）
+
+## 目录结构
+
+```
+esp32s3-komari-agent/
+├── library.properties
+├── src/
+│   ├── komari.h          # 对外接口
+│   └── komari.cpp        # 上报实现
+└── examples/
+    └── env_monitor/
+        └── env_monitor.ino   # 完整示例：环境监测 + Komari
+```
+
+## 硬件
+
+示例使用：
+
+| 元件 | 说明 |
+|---|---|
+| ESP32-S3 开发板 | 建议 N16R8（16MB Flash + 8MB PSRAM） |
+| AHT20 | 温湿度，I2C 地址 `0x38` |
+| BMP280 | 气压，I2C 地址 `0x77`（部分模块是 `0x76`） |
+
+接线：
+
+| 模块引脚 | ESP32-S3 |
+|---|---|
+| VDD | 3V3 |
+| GND | GND |
+| SDA | GPIO8 |
+| SCL | GPIO9 |
+
+> 注意：不同厂家的模块引脚顺序差别很大，**以模块丝印为准**，不要按位置数孔。
+
+## 依赖
+
+Arduino IDE → 库管理器 → 安装 **ArduinoJson**（Benoit Blanchon）。
+
+不需要 WebSockets 库。
+
+## 开发板设置
+
+| 选项 | 值 |
+|---|---|
+| Board | ESP32S3 Dev Module |
+| Flash Size | 16MB（按实际模块选） |
+| PSRAM | OPI PSRAM（N8R8 / N16R8 都是 Octal） |
+| Partition Scheme | Default 4MB with spiffs |
+| Upload Speed | 460800（921600 容易失败） |
+| USB CDC On Boot | Disabled（日志走板载串口芯片） |
+
+## 快速开始
+
+**1. 在 Komari 面板添加节点**，拿到 agent token。
+
+**2. 改 `env_monitor.ino` 顶部配置**
+
+```cpp
+const char* KOMARI_HOST  = "192.168.1.100";    // 面板地址，不带 http://
+const uint16_t KOMARI_PORT = 25774;            // 默认端口
+const char* KOMARI_TOKEN = "YOUR_AGENT_TOKEN";
+```
+
+WiFi 也可以在代码里改，或者烧录后打开 `http://<设备IP>/config` 在网页上填（存 NVS，最多 4 组）。
+
+**3. 编译上传**，串口应看到：
+
+```
+=== ESP32-S3 环境监测启动 ===
+设备名: esp32s3-env  采样: 30 秒
+AHT20  初始化成功
+BMP280 初始化成功
+已连接: YOUR_WIFI_SSID  信号 -52 dBm  IP 192.168.1.50
+mDNS: http://esp32s3-env.local/
+时间已同步: 2026-11-28 18:45:12
+[Komari] 目标 192.168.1.100:25774, 堆总量 3xxxxx
+[Komari] 上报任务已启动（Core 0）
+```
+
+面板上就会出现一个新节点。
+
+## 单独作为库使用
+
+想接到自己的项目里，只需要三行：
+
+```cpp
+#include <komari.h>
+
+void setup() {
+  // WiFi 连上之后
+  setupKomari("192.168.1.100", 25774, "YOUR_AGENT_TOKEN");
+}
+
+void loop() {
+  agentPostOnce();   // 每轮调用即可，内部已放到独立任务
+  delay(10);
+}
+```
+
+如果还想上报网络流量，在你收发数据的地方调用：
+
+```cpp
+komariAddTraffic(上行字节, 下行字节);
+```
+
+## 上报内容
+
+基础信息（启动时发一次）：
+
+| 字段 | 值 |
+|---|---|
+| `cpu_name` | ESP32-S3 dual-core Xtensa LX7 @ 240MHz |
+| `cpu_cores` | 2 |
+| `mem_total` | `ESP.getHeapSize()` |
+| `disk_total` | `ESP.getFlashChipSize()` |
+| `ipv4` / `ipv6` | 网卡地址（IPv6 优先公网，回退链路本地） |
+
+实时状态（默认每 3 秒）：
+
+| 字段 | 来源 |
+|---|---|
+| `cpu.usage` | FreeRTOS 任务运行时间统计 |
+| `ram.total/used` | 堆总量 - 空闲堆 |
+| `disk.used` | `ESP.getSketchSize()` |
+| `connections.tcp/udp` | lwIP PCB 链表遍历 |
+| `network.up/down` | 应用层累计差值（见下方限制） |
+| `uptime` | `millis()/1000` |
+
+## 已知限制
+
+**网络流量是应用层统计。** ESP32 的 lwIP 预编译库没有开启 `LWIP_STATS` / MIB2，拿不到网卡级的收发字节数。本项目统计的是 HTTP 收发量，数值偏小，但趋势准确。要精确统计需要在路由器侧按 MAC 计量。
+
+**历史数据存在 RAM 里。** 示例的 180 点环形缓冲重启即丢，需要持久化得写 LittleFS 或 SD 卡。
+
+**连接数包含监听套接字。** 数量级与 Linux 面板一致，但 ESP32 的 UDP 端点里固定有 DHCP / DNS / mDNS 几个，所以 UDP 不会低于 3。
+
+## 协议说明
+
+旧版 ESP8266 agent 用的 `/api/clients/uploadBasicInfo` 和 `/api/clients/report` 在新版服务端已经返回 404。现在统一走 JSON-RPC 2.0：
+
+```
+POST http://<host>:<port>/api/clients/v2/rpc?token=<token>
+```
+
+基础信息：
+
+```json
+{"jsonrpc":"2.0","method":"agent.basicInfo","params":{"info":{...}}}
+```
+
+状态上报：
+
+```json
+{"jsonrpc":"2.0","method":"agent.report","params":{"report":{...}}}
+```
+
+两种都可以用 POST，官方 agent 用 WebSocket 推 `agent.report`，本项目为了稳定性选择 POST 轮询。
+
+## 安全提示
+
+**不要把 WiFi 密码和 agent token 提交到仓库。** 本仓库里的配置全部是占位符。如果你要 fork 并改动，建议把凭据放到单独的 `secrets.h` 并加入 `.gitignore`。
+
+## License
+
+MIT
