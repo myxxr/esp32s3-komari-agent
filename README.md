@@ -2,7 +2,7 @@
 
 把一块 ESP32 / ESP32-S3 接入 [Komari](https://github.com/komari-monitor/komari) 监控面板，像一台服务器一样显示在线状态、CPU 占用、内存、磁盘、TCP/UDP 连接数和网络流量。
 
-配套的示例程序还带一套完整的环境监测功能：AHT20 温湿度 + BMP280 气压、网页看板、历史曲线、NVS 配置、mDNS、NTP 对时。
+仓库里带一个最小示例（连 WiFi + 上报），接进你自己的项目只要三行代码。
 
 ## 特性
 
@@ -22,21 +22,20 @@ esp32s3-komari-agent/
 │   ├── komari.h          # 对外接口
 │   └── komari.cpp        # 上报实现
 └── examples/
-    └── env_monitor/
-        └── env_monitor.ino   # 完整示例：环境监测 + Komari
+    └── minimal/
+        └── minimal.ino    # 最小示例：WiFi + Komari
 ```
 
 ## 硬件
 
-示例使用：
+只需要一块 ESP32 / ESP32-S3 和一根能上网的 WiFi。
+
+如果你还想顺带做环境监测，可以按下面的接线加两个 I2C 传感器（本项目不强制）：
 
 | 元件 | 说明 |
 |---|---|
-| ESP32-S3 开发板 | 建议 N16R8（16MB Flash + 8MB PSRAM） |
 | AHT20 | 温湿度，I2C 地址 `0x38` |
 | BMP280 | 气压，I2C 地址 `0x77`（部分模块是 `0x76`） |
-
-接线：
 
 | 模块引脚 | ESP32-S3 |
 |---|---|
@@ -68,28 +67,26 @@ Arduino IDE → 库管理器 → 安装 **ArduinoJson**（Benoit Blanchon）。
 
 **1. 在 Komari 面板添加节点**，拿到 agent token。
 
-**2. 改 `env_monitor.ino` 顶部配置**
+**2. 改 `examples/minimal/minimal.ino` 顶部配置**
 
 ```cpp
-const char* KOMARI_HOST  = "192.168.1.100";    // 面板地址，不带 http://
-const uint16_t KOMARI_PORT = 25774;            // 默认端口
-const char* KOMARI_TOKEN = "YOUR_AGENT_TOKEN";
+const char*    WIFI_SSID    = "YOUR_WIFI_SSID";
+const char*    WIFI_PASS    = "YOUR_WIFI_PASSWORD";
+const char*    KOMARI_HOST  = "192.168.1.100";    // 面板地址，不带 http://
+const uint16_t KOMARI_PORT  = 25774;              // 默认端口
+const char*    KOMARI_TOKEN = "YOUR_AGENT_TOKEN";
 ```
-
-WiFi 也可以在代码里改，或者烧录后打开 `http://<设备IP>/config` 在网页上填（存 NVS，最多 4 组）。
 
 **3. 编译上传**，串口应看到：
 
 ```
-=== ESP32-S3 环境监测启动 ===
-设备名: esp32s3-env  采样: 30 秒
-AHT20  初始化成功
-BMP280 初始化成功
-已连接: YOUR_WIFI_SSID  信号 -52 dBm  IP 192.168.1.50
-mDNS: http://esp32s3-env.local/
-时间已同步: 2026-11-28 18:45:12
+=== ESP32 Komari Agent ===
+连接 WiFi...
+已连接，IP: 192.168.1.50
 [Komari] 目标 192.168.1.100:25774, 堆总量 3xxxxx
 [Komari] 上报任务已启动（Core 0）
+[Komari] 基础信息上报成功
+[Komari] 初始化成功，开始上报
 ```
 
 面板上就会出现一个新节点。
@@ -145,7 +142,7 @@ komariAddTraffic(上行字节, 下行字节);
 
 **网络流量是应用层统计。** ESP32 的 lwIP 预编译库没有开启 `LWIP_STATS` / MIB2，拿不到网卡级的收发字节数。本项目统计的是 HTTP 收发量，数值偏小，但趋势准确。要精确统计需要在路由器侧按 MAC 计量。
 
-**历史数据存在 RAM 里。** 示例的 180 点环形缓冲重启即丢，需要持久化得写 LittleFS 或 SD 卡。
+**历史数据存在 RAM 里。** 如果你的项目需要保存历史曲线，建议用环形缓冲存内存或写 LittleFS / SD 卡，本库不负责这部分。
 
 **连接数包含监听套接字。** 数量级与 Linux 面板一致，但 ESP32 的 UDP 端点里固定有 DHCP / DNS / mDNS 几个，所以 UDP 不会低于 3。
 
