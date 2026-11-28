@@ -134,25 +134,39 @@ komariAddTraffic(上行字节, 下行字节);
 
 ## 协议说明
 
-旧版 ESP8266 agent 用的 `/api/clients/uploadBasicInfo` 和 `/api/clients/report` 在新版服务端已经返回 404。现在统一走 JSON-RPC 2.0：
+Komari 服务端的接口改过一版，这是新手最容易踩的坑：
+
+| 版本 | 接口 | 现在的状态 |
+|---|---|---|
+| 旧 | `POST /api/clients/uploadBasicInfo`、`WS /api/clients/report` | 新版服务端已移除，访问返回 404 |
+| 新 | `POST /api/clients/v2/rpc?token=xxx` | 当前唯一可用 |
+
+网上搜到的 ESP8266 / ESP32 Komari 示例大多基于旧接口，直接抄下来会一直 404——**这个库就是为了解决这个问题写的**。
+
+新接口是一套 JSON-RPC 2.0 报文，结构就是「方法名 + 参数」：
+
+```json
+{"jsonrpc":"2.0","method":"方法名","params":{...}}
+```
+
+请求地址固定为：
 
 ```
 POST http://<host>:<port>/api/clients/v2/rpc?token=<token>
 ```
 
-基础信息：
+本库会发两种方法：
 
-```json
-{"jsonrpc":"2.0","method":"agent.basicInfo","params":{"info":{...}}}
-```
+| 方法 | 时机 | 参数 |
+|---|---|---|
+| `agent.basicInfo` | 启动时一次 | `info`：芯片、内存、Flash、IP |
+| `agent.report` | 每 3 秒 | `report`：CPU、内存、连接数、流量 |
 
-状态上报：
+### 为什么不用 WebSocket
 
-```json
-{"jsonrpc":"2.0","method":"agent.report","params":{"report":{...}}}
-```
+官方 agent 走 `ws://.../api/clients/v2/rpc` 推 `agent.report`。但在 ESP32 上实测，`WebSocketsClient` 握手只收到断开回调，连不上（同一地址用电脑端的 .NET WebSocket 客户端却能正常保持连接）。
 
-两种都可以用 POST，官方 agent 用 WebSocket 推 `agent.report`，本项目为了稳定性选择 POST 轮询。
+所以本项目改成 POST 轮询，服务端同样接受，返回 `{"result":{"status":"success"}}`。代价是每 3 秒一次 HTTP 请求，对服务端压力可以忽略。
 
 ## 安全提示
 
